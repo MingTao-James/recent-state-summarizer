@@ -1,8 +1,43 @@
+import json
+
+import pytest
 import respx
 from httpx import Response
 
 from recent_state_summarizer.fetch import http_client
 from recent_state_summarizer.fetch.cli import _main
+
+
+@pytest.mark.parametrize(
+    "host", ["example.hatenablog.com", "example.hateblo.jp"]
+)
+@respx.mock
+def test_fetch_recent_posts_from_rss(host, tmp_path):
+    base_url = f"https://{host}"
+    url = f"{base_url}/rss"
+    items = "".join(
+        f"<item><title>記事 {n} &amp; RSS</title>"
+        f"<link>{base_url}/entry/{n}</link></item>"
+        for n in range(31, 0, -1)
+    )
+    respx.get(url).mock(
+        return_value=Response(
+            200,
+            text=f'<rss version="2.0"><channel>{items}</channel></rss>',
+            headers={"Content-Type": "application/rss+xml"},
+        )
+    )
+    output = tmp_path / "articles.jsonl"
+
+    _main(url, output, save_as_title_list=False)
+
+    assert [
+        json.loads(line)
+        for line in output.read_text(encoding="utf8").splitlines()
+    ] == [
+        {"title": f"記事 {n} & RSS", "url": f"{base_url}/entry/{n}"}
+        for n in range(31, 1, -1)
+    ]
 
 
 @respx.mock

@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from urllib.parse import urlparse
 
+import feedparser
 from bs4 import BeautifulSoup
 
 from recent_state_summarizer.fetch import http_client
@@ -10,10 +11,25 @@ from recent_state_summarizer.fetch.types import TitleTag
 PARSE_HATENABLOG_KWARGS = {"name": "a", "attrs": {"class": "entry-title-link"}}
 
 
+def _is_hatena_blog(url: str) -> bool:
+    return urlparse(url).netloc.endswith((".hatenablog.com", ".hateblo.jp"))
+
+
+def _match_hatena_blog_rss(url: str) -> bool:
+    return _is_hatena_blog(url) and urlparse(url).path == "/rss"
+
+
 def _match_hatena_blog(url: str) -> bool:
-    parsed = urlparse(url)
-    netloc = parsed.netloc
-    return netloc.endswith(".hatenablog.com") or netloc.endswith(".hateblo.jp")
+    return _is_hatena_blog(url) and urlparse(url).path != "/rss"
+
+
+@register_fetcher(name="はてなブログRSS", matcher=_match_hatena_blog_rss)
+def fetch_hatena_blog_rss(url: str) -> Generator[TitleTag, None, None]:
+    response = http_client.get(url)
+    response.raise_for_status()
+    feed = feedparser.parse(response.content)
+    for entry in feed.entries[:30]:
+        yield {"title": entry.title, "url": entry.link}
 
 
 def _fetch(url: str) -> str:
